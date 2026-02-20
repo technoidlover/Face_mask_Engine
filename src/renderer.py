@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import cv2
 
-from src.regions import REGIONS
+from src.regions import REGIONS, MESH_TOPOLOGY, MeshColors
 from src.analyzer import FaceMetrics
 
 
@@ -20,10 +20,14 @@ class FaceRenderer:
 
     Methods
     -------
-    draw_points        – Draw every landmark as a small circle.
-    draw_mesh          – Draw the full face-mesh tessellation as thin lines.
-    draw_region        – Draw a single highlighted region by index list.
-    draw_all_regions   – Draw all predefined regions from ``regions.py``.
+    draw_points          – Dot at every landmark.
+    draw_mesh            – Raw tessellation from mediapipe connection pairs.
+    draw_tessellation    – Styled base-mesh with face-skin colour.
+    draw_contours        – Per-region polyline outlines (structured).
+    draw_colored_mesh    – Full structured multi-region colored mesh.
+    draw_region          – Single filled-polygon region (legacy/toggle path).
+    draw_all_regions     – All legacy filled regions.
+    draw_metrics         – Analysis panel overlay.
     """
 
     # ------------------------------------------------------------------ #
@@ -96,12 +100,104 @@ class FaceRenderer:
                 self._MESH_THICKNESS,
             )
 
+    # ------------------------------------------------------------------ #
+    # Structured / colored-mesh methods                                    #
+    # ------------------------------------------------------------------ #
+
+    def draw_tessellation(
+        self,
+        frame: np.ndarray,
+        landmarks: list[tuple[int, int]],
+        connections: list[tuple[int, int]],
+        color: tuple[int, int, int] = MeshColors.FACE_SKIN,
+        thickness: int = 1,
+    ) -> None:
+        """
+        Draw the full triangular tessellation with face-skin colouring.
+
+        Parameters
+        ----------
+        frame:
+            BGR image to draw onto (modified in-place).
+        landmarks:
+            List of (x, y) pixel coordinates.
+        connections:
+            Iterable of (start_idx, end_idx) integer pairs.
+        color:
+            BGR line colour (default: light-cyan face-skin tone).
+        thickness:
+            Line thickness in pixels.
+        """
+        n = len(landmarks)
+        for s, e in connections:
+            if s < n and e < n:
+                cv2.line(frame, landmarks[s], landmarks[e], color, thickness)
+
+    def draw_contours(
+        self,
+        frame: np.ndarray,
+        landmarks: list[tuple[int, int]],
+        topology: dict | None = None,
+    ) -> None:
+        """
+        Draw per-region polyline contours from ``MESH_TOPOLOGY``.
+
+        Each region is drawn as a closed polyline with its specified
+        colour and thickness.  No fill is applied — contours only.
+
+        Parameters
+        ----------
+        frame:
+            BGR image to draw onto (modified in-place).
+        landmarks:
+            List of (x, y) pixel coordinates.
+        topology:
+            Mapping of region-name → (pairs, color, thickness).  Defaults
+            to ``regions.MESH_TOPOLOGY`` when *None*.
+        """
+        topo = topology if topology is not None else MESH_TOPOLOGY
+        n = len(landmarks)
+        for _name, (pairs, color, thick) in topo.items():
+            for s, e in pairs:
+                if s < n and e < n:
+                    cv2.line(frame, landmarks[s], landmarks[e], color, thick)
+
+    def draw_colored_mesh(
+        self,
+        frame: np.ndarray,
+        landmarks: list[tuple[int, int]],
+        topology: dict | None = None,
+    ) -> None:
+        """
+        Full structured colored-mesh: tessellation base + region contours.
+
+        Renders the face-skin tessellation first (semi-transparent feel
+        via thin lines), then overlays the coloured region contours on top
+        for a professional MediaPipe-style look.
+
+        Parameters
+        ----------
+        frame:
+            BGR image to draw onto (modified in-place).
+        landmarks:
+            List of (x, y) pixel coordinates.
+        topology:
+            Optional override for ``regions.MESH_TOPOLOGY``.
+        """
+        self.draw_contours(frame, landmarks, topology)
+
+    # ------------------------------------------------------------------ #
+    # Legacy filled-region method                                          #
+    # ------------------------------------------------------------------ #
+
     def draw_region(
         self,
         frame: np.ndarray,
         landmarks: list[tuple[int, int]],
         region_indices: list[int],
         color: tuple[int, int, int],
+        thickness: int | None = None,
+        alpha: float | None = None,
     ) -> None:
         """
         Draw a single region as a semi-transparent filled polygon with an outline.
@@ -116,13 +212,16 @@ class FaceRenderer:
             Landmark indices that form the region boundary.
         color:
             BGR colour tuple.
+        thickness:
+            Outline thickness; defaults to ``_REGION_THICKNESS``.
+        alpha:
+            Fill alpha 0–1; defaults to ``_REGION_ALPHA``.
         """
+        _thick = thickness if thickness is not None else self._REGION_THICKNESS
+        _alpha = alpha    if alpha    is not None else self._REGION_ALPHA
+
         n = len(landmarks)
-        pts = [
-            landmarks[i]
-            for i in region_indices
-            if i < n
-        ]
+        pts = [landmarks[i] for i in region_indices if i < n]
         if len(pts) < 2:
             return
 
@@ -131,7 +230,7 @@ class FaceRenderer:
         # Semi-transparent fill
         overlay = frame.copy()
         cv2.fillPoly(overlay, [pts_array], color)
-        cv2.addWeighted(overlay, self._REGION_ALPHA, frame, 1 - self._REGION_ALPHA, 0, frame)
+        cv2.addWeighted(overlay, _alpha, frame, 1.0 - _alpha, 0, frame)
 
         # Opaque outline
         cv2.polylines(
@@ -139,7 +238,7 @@ class FaceRenderer:
             [pts_array],
             isClosed=True,
             color=color,
-            thickness=self._REGION_THICKNESS,
+            thickness=_thick,
         )
 
     def draw_all_regions(
