@@ -12,6 +12,17 @@ import cv2
 
 from src.regions import REGIONS, MESH_TOPOLOGY, MeshColors
 from src.analyzer import FaceMetrics
+from src.mesh_topology import (
+    FACEMESH_TESSELLATION,
+    FACEMESH_CONTOURS,
+    FACEMESH_LEFT_EYE,
+    FACEMESH_RIGHT_EYE,
+    FACEMESH_LEFT_EYEBROW,
+    FACEMESH_RIGHT_EYEBROW,
+    FACEMESH_LIPS,
+    FACEMESH_FACE_OVAL,
+    FACEMESH_IRISES,
+)
 
 
 class FaceRenderer:
@@ -108,28 +119,19 @@ class FaceRenderer:
         self,
         frame: np.ndarray,
         landmarks: list[tuple[int, int]],
-        connections: list[tuple[int, int]],
+        connections: list[tuple[int, int]] | None = None,
         color: tuple[int, int, int] = MeshColors.FACE_SKIN,
         thickness: int = 1,
     ) -> None:
         """
         Draw the full triangular tessellation with face-skin colouring.
 
-        Parameters
-        ----------
-        frame:
-            BGR image to draw onto (modified in-place).
-        landmarks:
-            List of (x, y) pixel coordinates.
-        connections:
-            Iterable of (start_idx, end_idx) integer pairs.
-        color:
-            BGR line colour (default: light-cyan face-skin tone).
-        thickness:
-            Line thickness in pixels.
-        """
+        Uses ``FACEMESH_TESSELLATION`` from ``mesh_topology.py`` by default.
+        Pass an explicit ``connections`` list to override.
+        """        
+        edges = connections if connections is not None else FACEMESH_TESSELLATION
         n = len(landmarks)
-        for s, e in connections:
+        for s, e in edges:
             if s < n and e < n:
                 cv2.line(frame, landmarks[s], landmarks[e], color, thickness)
 
@@ -171,20 +173,31 @@ class FaceRenderer:
         """
         Full structured colored-mesh: tessellation base + region contours.
 
-        Renders the face-skin tessellation first (semi-transparent feel
-        via thin lines), then overlays the coloured region contours on top
-        for a professional MediaPipe-style look.
-
-        Parameters
-        ----------
-        frame:
-            BGR image to draw onto (modified in-place).
-        landmarks:
-            List of (x, y) pixel coordinates.
-        topology:
-            Optional override for ``regions.MESH_TOPOLOGY``.
+        Layer order (back → front):
+          1. Triangular tessellation  — thin face-skin lines
+          2. Coloured region contours — from mesh_topology constants
         """
-        self.draw_contours(frame, landmarks, topology)
+        n = len(landmarks)
+
+        # 1. Base tessellation
+        for s, e in FACEMESH_TESSELLATION:
+            if s < n and e < n:
+                cv2.line(frame, landmarks[s], landmarks[e], MeshColors.FACE_SKIN, 1)
+
+        # 2. Region contours from mesh_topology (colour + thickness per region)
+        _region_layers: list[tuple[list[tuple[int, int]], tuple[int, int, int], int]] = [
+            (FACEMESH_FACE_OVAL,     MeshColors.CONTOUR,    2),
+            (FACEMESH_LEFT_EYE,      MeshColors.EYE,        1),
+            (FACEMESH_RIGHT_EYE,     MeshColors.EYE,        1),
+            (FACEMESH_LEFT_EYEBROW,  MeshColors.EYEBROW,    1),
+            (FACEMESH_RIGHT_EYEBROW, MeshColors.EYEBROW,    1),
+            (FACEMESH_LIPS,          MeshColors.LIPS_OUTER, 2),
+            (FACEMESH_IRISES,        MeshColors.IRIS,       2),
+        ]
+        for pairs, color, thick in _region_layers:
+            for s, e in pairs:
+                if s < n and e < n:
+                    cv2.line(frame, landmarks[s], landmarks[e], color, thick)
 
     # ------------------------------------------------------------------ #
     # Legacy filled-region method                                          #

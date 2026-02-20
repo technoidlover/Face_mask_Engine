@@ -6,6 +6,8 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
+from src.mesh_topology import FACEMESH_TESSELLATION
+
 
 class FaceDetector:
     """
@@ -50,10 +52,8 @@ class FaceDetector:
             y = int(lm.y * h)
             landmarks.append((x, y))
 
-        # Instead of mp.solutions, we return simple sequential connections
-        connections = [(i, i + 1) for i in range(len(landmarks) - 1)]
-
-        return landmarks, connections
+        # Use official MediaPipe triangular tessellation from mesh_topology.py
+        return landmarks, FACEMESH_TESSELLATION
 
     def close(self) -> None:
         self.detector.close()
