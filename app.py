@@ -9,6 +9,7 @@ Keyboard controls
   1  – toggle landmark points
   2  – toggle mesh tessellation
   3  – toggle region highlights
+  4  – toggle analysis panel
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import numpy as np
 
 from src.detector import FaceDetector
 from src.renderer import FaceRenderer
+from src.analyzer import FaceAnalyzer
 
 
 # ─────────────────────────────────────────────────────────────────────── #
@@ -42,13 +44,20 @@ def _draw_fps(frame: np.ndarray, fps: float) -> None:
     )
 
 
-def _draw_hints(frame: np.ndarray, show_pts: bool, show_mesh: bool, show_regions: bool) -> None:
+def _draw_hints(
+    frame: np.ndarray,
+    show_pts: bool,
+    show_mesh: bool,
+    show_regions: bool,
+    show_metrics: bool,
+) -> None:
     """Render toggle-key hints in the bottom-left corner."""
     h = frame.shape[0]
     hints = [
-        f"[1] Points:  {'ON ' if show_pts     else 'OFF'}",
-        f"[2] Mesh:    {'ON ' if show_mesh    else 'OFF'}",
-        f"[3] Regions: {'ON ' if show_regions else 'OFF'}",
+        f"[1] Points:   {'ON ' if show_pts     else 'OFF'}",
+        f"[2] Mesh:     {'ON ' if show_mesh    else 'OFF'}",
+        f"[3] Regions:  {'ON ' if show_regions else 'OFF'}",
+        f"[4] Analysis: {'ON ' if show_metrics else 'OFF'}",
         "[q] Quit",
     ]
     y_start = h - 10 - len(hints) * 22
@@ -99,11 +108,13 @@ def main() -> None:
     # ── Core modules ────────────────────────────────────────────────── #
     detector = FaceDetector(model_path="face_landmarker.task")
     renderer = FaceRenderer()
+    analyzer = FaceAnalyzer()
 
     # ── Toggle flags ────────────────────────────────────────────────── #
     show_points:  bool = True
     show_mesh:    bool = True
     show_regions: bool = True
+    show_metrics: bool = True
 
     # ── FPS state ───────────────────────────────────────────────────── #
     prev_time: float = time.perf_counter()
@@ -124,6 +135,9 @@ def main() -> None:
         # ── Detect ──────────────────────────────────────────────────── #
         landmarks, connections = detector.process(frame)
 
+        # ── Analyse ─────────────────────────────────────────────────── #
+        metrics = analyzer.analyze(landmarks) if landmarks else None
+
         # ── Render overlays ─────────────────────────────────────────── #
         if landmarks:
             if show_mesh:
@@ -132,6 +146,8 @@ def main() -> None:
                 renderer.draw_all_regions(frame, landmarks)
             if show_points:
                 renderer.draw_points(frame, landmarks)
+            if show_metrics and metrics is not None:
+                renderer.draw_metrics(frame, metrics)
         else:
             cv2.putText(
                 frame,
@@ -151,7 +167,7 @@ def main() -> None:
         prev_time = now
 
         _draw_fps(frame, fps)
-        _draw_hints(frame, show_points, show_mesh, show_regions)
+        _draw_hints(frame, show_points, show_mesh, show_regions, show_metrics)
 
         # ── Display ─────────────────────────────────────────────────── #
         cv2.imshow("Face Mesh Demo", frame)
@@ -168,7 +184,10 @@ def main() -> None:
             print(f"[toggle] Mesh    -> {'ON' if show_mesh    else 'OFF'}")
         elif key == ord("3"):
             show_regions = not show_regions
-            print(f"[toggle] Regions -> {'ON' if show_regions else 'OFF'}")
+            print(f"[toggle] Regions  -> {'ON' if show_regions else 'OFF'}")
+        elif key == ord("4"):
+            show_metrics = not show_metrics
+            print(f"[toggle] Analysis -> {'ON' if show_metrics else 'OFF'}")
 
     # ── Cleanup ─────────────────────────────────────────────────────── #
     detector.close()

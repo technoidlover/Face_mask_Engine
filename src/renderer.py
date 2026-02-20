@@ -11,6 +11,7 @@ import numpy as np
 import cv2
 
 from src.regions import REGIONS
+from src.analyzer import FaceMetrics
 
 
 class FaceRenderer:
@@ -158,3 +159,71 @@ class FaceRenderer:
         """
         for _name, (indices, color) in REGIONS.items():
             self.draw_region(frame, landmarks, indices, color)
+
+    def draw_metrics(
+        self,
+        frame: np.ndarray,
+        metrics: FaceMetrics,
+    ) -> None:
+        """
+        Draw a semi-transparent metrics panel on the right side of the frame.
+
+        Parameters
+        ----------
+        frame:
+            BGR image to draw onto (modified in-place).
+        metrics:
+            Populated :class:`~src.analyzer.FaceMetrics` dataclass.
+        """
+        panel_w   = 260
+        line_h    = 22
+        padding   = 10
+        fh, fw    = frame.shape[:2]
+
+        rows: list[tuple[str, str, tuple[int, int, int]]] = [
+            ("FACE ANALYSIS",          "",                                (180, 180, 180)),
+            ("Shape",                  metrics.face_shape,                (100, 220, 255)),
+            ("Face ratio",             f"{metrics.face_aspect_ratio:.3f}",   (180, 255, 160)),
+            ("Eye size",               metrics.eye_size,                  (100, 220, 255)),
+            ("Eye ratio (EAR)",        f"{metrics.eye_aspect_ratio:.3f}",    (180, 255, 160)),
+            ("Interocular ratio",      f"{metrics.interocular_ratio:.3f}",   (180, 255, 160)),
+            ("Nose length ratio",      f"{metrics.nose_length_ratio:.3f}",   (180, 255, 160)),
+            ("Nose width ratio",       f"{metrics.nose_width_ratio:.3f}",    (180, 255, 160)),
+            ("Lip thickness ratio",    f"{metrics.lip_thickness_ratio:.3f}", (180, 255, 160)),
+            ("Symmetry",               f"{metrics.symmetry_score:.1f} / 100",  self._score_color(metrics.symmetry_score)),
+            ("Golden ratio",           f"{metrics.golden_ratio_score:.1f} / 100", self._score_color(metrics.golden_ratio_score)),
+        ]
+
+        panel_h = padding * 2 + len(rows) * line_h
+        x0      = fw - panel_w - padding
+        y0      = padding
+
+        # Semi-transparent dark background
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (x0 - 6, y0 - 6), (fw - padding + 6, y0 + panel_h), (20, 20, 20), -1)
+        cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
+
+        for i, (label, value, color) in enumerate(rows):
+            y = y0 + padding + i * line_h
+            if i == 0:
+                # Section header
+                cv2.putText(frame, label, (x0, y), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.52, (220, 220, 220), 1, cv2.LINE_AA)
+                cv2.line(frame, (x0, y + 3), (fw - padding, y + 3), (60, 60, 60), 1)
+            else:
+                cv2.putText(frame, f"{label}:", (x0, y),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.46, (160, 160, 160), 1, cv2.LINE_AA)
+                cv2.putText(frame, value, (x0 + 145, y),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.46, color, 1, cv2.LINE_AA)
+
+    @staticmethod
+    def _score_color(score: float) -> tuple[int, int, int]:
+        """Return a BGR colour that grades from red (0) → yellow (50) → green (100)."""
+        t = max(0.0, min(1.0, score / 100.0))
+        if t < 0.5:
+            # red → yellow
+            r, g, b = 60, int(t * 2 * 220), 255
+        else:
+            # yellow → green
+            r, g, b = 60, 220, int((1 - t) * 2 * 255)
+        return (b, g, r)  # BGR
